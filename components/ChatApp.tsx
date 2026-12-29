@@ -908,6 +908,10 @@ export function ChatApp() {
             <Link href="/privacy" className="underline decoration-ink-600 underline-offset-2 hover:text-mist-300">
               Privacy
             </Link>
+            {' · '}
+            <Link href="/admin" className="underline decoration-ink-600 underline-offset-2 hover:text-mist-300">
+              Admin
+            </Link>
             <span className="hidden sm:inline"> · Enter to send, Shift+Enter for a new line</span>
           </p>
         </div>

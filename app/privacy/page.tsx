@@ -216,9 +216,14 @@ export default function PrivacyPage() {
         </div>
 
         <div className="mt-10 border-t border-ink-800 pt-6">
-          <Link href="/" className="btn btn-sm">
-            ← Back to AXIOM
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link href="/" className="btn btn-sm">
+              ← Back to AXIOM
+            </Link>
+            <Link href="/admin" className="btn btn-sm">
+              Admin panel
+            </Link>
+          </div>
         </div>
       </main>
     </div>
