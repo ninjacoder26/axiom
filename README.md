@@ -44,7 +44,7 @@ cp .env.example .env.local
    cat .axiom-admin-credential   # delete the file after saving the password
    ```
 
-   Copy `ADMIN_PASSWORD_HASH` and `ADMIN_SESSION_SECRET` into `.env.local`.
+   Copy `ADMIN_PASSWORD_HASH` and `ADMIN_SESSION_SECRET` into `.env.local`. In that file, escape every `$` in the hash as `\$` (`ADMIN_PASSWORD_HASH=\$argon2id\$v=19\$...`) so Next.js does not expand it. In the Vercel dashboard, paste the plain value unchanged.
 
 2. **Data store**: production needs Upstash Redis REST (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`). For local development you can use a local Redis instead: `redis-server --port 6379` and `REDIS_URL=redis://127.0.0.1:6379`. In production without a durable store, AXIOM returns 503 (there is no silent in-memory fallback).
 
