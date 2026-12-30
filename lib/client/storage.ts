@@ -10,6 +10,7 @@ export type StoredMessage = {
   error?: boolean;
   errorCode?: string;
   errorMessage?: string;
+  thinkingMs?: number;
 };
 
 const DB_NAME = 'axiom-chat';

@@ -72,13 +72,114 @@ function parseSseBlock(block: string): { event: string; data: unknown } | null {
   }
 }
 
-function StatusDots() {
+function Chevron() {
   return (
-    <span className="inline-flex items-center pl-0.5" aria-hidden="true">
-      <span className="thinking-dot" />
-      <span className="thinking-dot" />
-      <span className="thinking-dot" />
-    </span>
+    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className="chevron h-4 w-4">
+      <path d="M5.5 7.5 10 12l4.5-4.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function SourcesPanel({ sources }: { sources: PublicSource[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="collapse mb-3">
+      <button type="button" className="collapse-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <GlobeIcon className="h-4 w-4" />
+        <span>Sources</span>
+        <span className="rounded-full bg-ink-800 px-2 py-0.5 text-[11px] font-medium text-mist-300">{sources.length}</span>
+        <Chevron />
+      </button>
+      <div className="collapse-body" data-open={open}>
+        <div className="collapse-inner">
+          <div className="grid grid-cols-1 gap-1.5 p-2.5 pt-0.5 sm:grid-cols-2">
+            {sources.map((src) => (
+              <a
+                key={`${src.index}-${src.url}`}
+                href={src.url}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className="group/src flex min-w-0 items-start gap-2.5 rounded-xl border border-ink-800 bg-ink-850 px-3 py-2.5 transition-colors hover:border-sand-500/40 hover:bg-ink-800"
+              >
+                <span className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-md bg-ink-800 text-[11px] font-medium text-sand-300">
+                  {src.index}
+                </span>
+                <span className="min-w-0">
+                  <span className="line-clamp-2 block text-[13px] leading-snug text-mist-200 group-hover/src:text-mist-50">
+                    {src.title}
+                  </span>
+                  <span className="mt-1 block truncate text-[11.5px] text-mist-500">
+                    {src.domain}
+                    {src.publishedDate ? ` · ${src.publishedDate}` : ''}
+                  </span>
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ThinkingBox({
+  live,
+  phase,
+  sources,
+  thinkingMs,
+}: {
+  live: boolean;
+  phase: Phase;
+  sources: PublicSource[];
+  thinkingMs?: number;
+}) {
+  const [open, setOpen] = useState(live);
+  useEffect(() => {
+    if (!live) setOpen(false);
+  }, [live]);
+
+  const seconds = thinkingMs !== undefined ? Math.max(1, Math.round(thinkingMs / 1000)) : null;
+  const label = live
+    ? phase === 'waiting'
+      ? 'Waiting in queue'
+      : phase === 'streaming'
+        ? 'Writing the answer'
+        : 'Thinking'
+    : `Thought for ${seconds ?? 1}s`;
+
+  const steps: string[] = [];
+  if (live && phase === 'waiting') steps.push('Waiting for a free slot in the queue');
+  if (sources.length > 0) steps.push(`Searched the web and read ${sources.length} source${sources.length === 1 ? '' : 's'}`);
+  if (live && phase === 'thinking') steps.push('Working through the question');
+  if (live && phase === 'streaming') steps.push('Writing the answer');
+  if (steps.length === 0) steps.push(live ? 'Working on your question' : 'Worked through the question');
+
+  return (
+    <div className="thinking-box" data-live={live}>
+      <button type="button" className="thinking-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className="thinking-glyph" aria-hidden="true" />
+        <span
+          className={live ? 'shimmer-text' : 'text-mist-200'}
+          role={live ? 'status' : undefined}
+          aria-live={live ? 'polite' : undefined}
+        >
+          {label}
+        </span>
+        <Chevron />
+      </button>
+      <div className="collapse-body" data-open={open}>
+        <div className="collapse-inner">
+          <div className="thinking-steps">
+            {steps.map((step) => (
+              <div key={step} className="thinking-step">
+                <span className="thinking-step-dot" aria-hidden="true" />
+                <span>{step}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -210,25 +311,75 @@ export function ChatApp() {
       let ticket: string | null = startTicket ?? null;
 
       let pendingDelta = '';
-      let rafId: number | null = null;
+      let tickId: ReturnType<typeof setInterval> | null = null;
+      let drainWaiters: Array<() => void> = [];
 
-      const flushDelta = () => {
-        if (rafId !== null) {
-          cancelAnimationFrame(rafId);
-          rafId = null;
-        }
-        if (!pendingDelta) return;
-        const chunk = pendingDelta;
-        pendingDelta = '';
+      const appendChunk = (chunk: string) => {
         const cur = messagesRef.current;
         const idx = cur.findIndex((m) => m.id === assistantId);
         if (idx === -1) return;
         const next = cur.slice();
-        next[idx] = { ...next[idx], content: next[idx].content + chunk, error: false };
+        const msg = next[idx];
+        const patch: Partial<StoredMessage> = { content: msg.content + chunk, error: false };
+        if (msg.content.length === 0 && patch.content && msg.thinkingMs === undefined) {
+          patch.thinkingMs = Math.max(0, Date.now() - msg.createdAt);
+        }
+        next[idx] = { ...msg, ...patch };
         applyMessages(next);
       };
-      const scheduleFlush = () => {
-        if (rafId === null) rafId = requestAnimationFrame(flushDelta);
+
+      const stopTyping = () => {
+        if (tickId !== null) {
+          clearInterval(tickId);
+          tickId = null;
+        }
+      };
+
+      const resolveDrain = () => {
+        const waiters = drainWaiters;
+        drainWaiters = [];
+        for (const resolve of waiters) resolve();
+      };
+
+      const tick = () => {
+        if (!pendingDelta) {
+          stopTyping();
+          resolveDrain();
+          return;
+        }
+        if (stopRequestedRef.current) {
+          const rest = pendingDelta;
+          pendingDelta = '';
+          stopTyping();
+          appendChunk(rest);
+          resolveDrain();
+          return;
+        }
+        const backlog = pendingDelta.length;
+        const n = Math.max(2, Math.ceil(backlog / 55));
+        appendChunk(pendingDelta.slice(0, n));
+        pendingDelta = pendingDelta.slice(n);
+      };
+
+      const scheduleTyping = () => {
+        if (tickId === null) tickId = setInterval(tick, 16);
+      };
+
+      const flushDelta = () => {
+        stopTyping();
+        if (!pendingDelta) return;
+        const chunk = pendingDelta;
+        pendingDelta = '';
+        appendChunk(chunk);
+      };
+
+      const finishTyping = () => {
+        if (!pendingDelta) {
+          flushDelta();
+          return Promise.resolve();
+        }
+        scheduleTyping();
+        return new Promise<void>((resolve) => drainWaiters.push(resolve));
       };
 
       const markStopped = (message?: string) => {
@@ -324,7 +475,7 @@ export function ChatApp() {
               const d = data as { t?: string } | null;
               if (d && typeof d.t === 'string' && d.t) {
                 pendingDelta += d.t;
-                scheduleFlush();
+                scheduleTyping();
               }
             } else if (event === 'requeue') {
               const d = data as { ticket?: string } | null;
@@ -334,7 +485,6 @@ export function ChatApp() {
               }
               requeue = true;
             } else if (event === 'done') {
-              flushDelta();
               finished = true;
             } else if (event === 'error') {
               flushDelta();
@@ -388,7 +538,11 @@ export function ChatApp() {
             await delay(350);
             continue;
           }
-          if (finished || errored) return;
+          if (finished) {
+            await finishTyping();
+            return;
+          }
+          if (errored) return;
 
           // Stream closed without a terminal event.
           flushDelta();
@@ -556,28 +710,23 @@ export function ChatApp() {
 
   return (
     <div className="app-shell">
-      <header className="shrink-0 border-b border-ink-800/80">
-        <div className="mx-auto flex h-14 w-full max-w-3xl items-center justify-between gap-2 px-3 sm:px-5">
+      <header className="shrink-0 border-b border-ink-800/70">
+        <div className="mx-auto flex h-13 w-full max-w-3xl items-center justify-between gap-2 px-3 sm:h-14 sm:px-5">
           <Link href="/" className="flex min-w-0 items-center gap-2.5" aria-label="AXIOM home">
-            <span className="flex h-7 w-7 flex-none items-center justify-center rounded-lg border border-ink-700 bg-ink-800 text-[13px] font-semibold tracking-tight text-mist-50">
+            <span className="flex h-7 w-7 flex-none items-center justify-center rounded-lg bg-sand-300 text-[13px] font-bold text-[#17150f]">
               A
             </span>
-            <span className="truncate text-[13px] font-semibold tracking-[0.2em] text-mist-100">AXIOM</span>
+            <span className="truncate text-[13px] font-semibold tracking-[0.22em] text-mist-50">AXIOM</span>
           </Link>
           <div className="flex items-center gap-0.5 sm:gap-1">
             <button
               type="button"
               onClick={cycleWebMode}
               disabled={!browsingReady}
+              data-web={webMode}
               title={!browsingReady ? 'Web search is unavailable right now.' : WEB_DESCRIPTION[webMode]}
               aria-label={WEB_DESCRIPTION[webMode]}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                webMode === 'off'
-                  ? 'border-ink-800 text-mist-500'
-                  : webMode === 'on'
-                    ? 'border-sand-500/50 bg-sand-500/10 text-sand-200'
-                    : 'border-ink-700 text-mist-300 hover:text-mist-100'
-              }`}
+              className="top-btn"
             >
               <GlobeIcon className="h-4 w-4" />
               <span className="hidden sm:inline">Web</span>
@@ -605,7 +754,7 @@ export function ChatApp() {
             </button>
             <Link
               href="/privacy"
-              className="ml-1 hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] text-mist-400 transition-colors hover:text-mist-100 sm:inline-flex"
+              className="ml-1 hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] text-mist-300 transition-colors hover:text-mist-50 sm:inline-flex"
             >
               <ShieldIcon className="h-4 w-4" />
               Privacy
@@ -622,23 +771,19 @@ export function ChatApp() {
           {!hydrated ? (
             <div className="flex h-[50vh] items-center justify-center text-sm text-mist-500">Loading…</div>
           ) : messages.length === 0 ? (
-            <div className="flex flex-col items-center justify-center px-2 pb-6 pt-[9vh] text-center sm:pt-[14vh]">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-ink-700 bg-ink-850 text-lg font-semibold text-sand-300">
+            <div className="flex min-h-[62vh] flex-col items-center justify-center px-1 pb-6 text-center">
+              <div className="pop-in flex h-14 w-14 items-center justify-center rounded-2xl bg-sand-300 text-xl font-bold text-[#17150f] shadow-[0_10px_30px_rgba(238,202,139,0.14)]">
                 A
               </div>
-              <h1 className="mt-5 text-2xl font-semibold tracking-[0.16em] text-mist-50 sm:text-[26px]">AXIOM</h1>
-              <p className="mt-2 text-[15px] text-mist-300 text-balance">Think clearly. Know better.</p>
-              <p className="mt-3 max-w-md text-[13.5px] leading-relaxed text-mist-500 text-balance">
-                Brutally honest answers. No sugar-coating. Current info from the web when you need it.
-              </p>
-              <div className="mt-8 grid w-full max-w-xl grid-cols-1 gap-2 sm:grid-cols-2">
+              <h1 className="mt-4 text-xl font-semibold tracking-[0.24em] text-mist-50">AXIOM</h1>
+              <div className="mt-8 grid w-full max-w-xl grid-cols-1 gap-2 sm:mt-10 sm:grid-cols-2">
                 {SUGGESTIONS.map((s) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => void sendMessage(s)}
                     disabled={busy || Boolean(serviceBlocked)}
-                    className="rounded-xl border border-ink-800 bg-ink-900/70 px-4 py-3 text-left text-[13.5px] leading-snug text-mist-300 transition-colors hover:border-ink-700 hover:bg-ink-850 hover:text-mist-100 disabled:opacity-50"
+                    className="rounded-2xl border border-ink-800 bg-ink-900 px-4 py-3.5 text-left text-[13.5px] leading-snug text-mist-300 transition-all duration-150 hover:-translate-y-0.5 hover:border-sand-500/40 hover:bg-ink-850 hover:text-mist-50 active:translate-y-0 disabled:opacity-50"
                   >
                     {s}
                   </button>
@@ -692,7 +837,7 @@ export function ChatApp() {
                         </div>
                       ) : (
                         <>
-                          <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-ink-800 px-4 py-2.5 text-[15px] leading-relaxed text-mist-100 sm:max-w-[80%]">
+                          <div className="max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-ink-750 px-4 py-2.5 text-[15px] leading-relaxed text-mist-50 sm:max-w-[80%]">
                             {m.content}
                           </div>
                           <div className="flex items-center gap-0.5 pr-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
@@ -731,12 +876,11 @@ export function ChatApp() {
                       <span className="text-[11px] font-semibold tracking-[0.18em] text-mist-500">AXIOM</span>
                     </div>
 
-                    {isPending ? (
-                      <div className="flex min-h-[28px] items-center gap-1.5 py-1 text-[14px] text-mist-400" role="status" aria-live="polite">
-                        <span>{phase === 'waiting' ? 'Waiting for a response…' : phase === 'thinking' ? 'Thinking…' : 'Writing…'}</span>
-                        <StatusDots />
-                      </div>
-                    ) : m.error ? (
+                    {isPending && (
+                      <ThinkingBox live phase={phase} sources={m.sources ?? []} thinkingMs={m.thinkingMs} />
+                    )}
+
+                    {!isPending && m.error ? (
                       <div className="rounded-xl border border-danger-400/30 bg-danger-900/50 px-4 py-3">
                         <p className="text-[14px] leading-relaxed text-danger-300">{m.errorMessage ?? 'Something went wrong. Please try again.'}</p>
                         {isLastAssistant && !busy && (
@@ -746,40 +890,13 @@ export function ChatApp() {
                           </button>
                         )}
                       </div>
-                    ) : (
+                    ) : !isPending ? (
                       <>
-                        {m.sources && m.sources.length > 0 && (
-                          <div className="mb-3.5">
-                            <div className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-medium uppercase tracking-[0.12em] text-mist-500">
-                              <GlobeIcon className="h-3.5 w-3.5" />
-                              Sources
-                            </div>
-                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                              {m.sources.map((s) => (
-                                <a
-                                  key={`${m.id}-${s.index}-${s.url}`}
-                                  href={s.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer nofollow"
-                                  className="group/src flex min-w-0 items-start gap-2.5 rounded-xl border border-ink-800 bg-ink-900/70 px-3 py-2.5 transition-colors hover:border-ink-700 hover:bg-ink-850"
-                                >
-                                  <span className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-md bg-ink-800 text-[11px] font-medium text-sand-300">
-                                    {s.index}
-                                  </span>
-                                  <span className="min-w-0">
-                                    <span className="line-clamp-2 block text-[13px] leading-snug text-mist-200 group-hover/src:text-mist-50">
-                                      {s.title}
-                                    </span>
-                                    <span className="mt-1 block truncate text-[11.5px] text-mist-500">
-                                      {s.domain}
-                                      {s.publishedDate ? ` · ${s.publishedDate}` : ''}
-                                    </span>
-                                  </span>
-                                </a>
-                              ))}
-                            </div>
-                          </div>
+                        {(m.thinkingMs !== undefined || (m.sources && m.sources.length > 0)) && (
+                          <ThinkingBox live={false} phase={phase} sources={m.sources ?? []} thinkingMs={m.thinkingMs} />
                         )}
+
+                        {m.sources && m.sources.length > 0 && <SourcesPanel sources={m.sources} />}
 
                         {m.content.trim() ? (
                           <div>
@@ -827,7 +944,7 @@ export function ChatApp() {
                           </div>
                         )}
                       </>
-                    )}
+                    ) : null}
                   </div>
                 );
               })}
@@ -904,7 +1021,7 @@ export function ChatApp() {
           )}
 
           <p className="mt-2 px-1 text-center text-[11px] leading-relaxed text-mist-500">
-            AXIOM can make mistakes. Check important facts. Chats stay in your browser.{' '}
+            AXIOM can make mistakes. Chats stay in your browser.{' '}
             <Link href="/privacy" className="underline decoration-ink-600 underline-offset-2 hover:text-mist-300">
               Privacy
             </Link>
@@ -919,13 +1036,16 @@ export function ChatApp() {
 
       {confirmClear && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 px-4"
+          className="backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/70 px-0 sm:items-center sm:px-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="clear-title"
           onClick={() => setConfirmClear(false)}
         >
-          <div className="card w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="sheet-in card w-full max-w-sm rounded-b-none rounded-t-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:rounded-xl sm:pb-5"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h2 id="clear-title" className="text-[15px] font-semibold text-mist-50">
               Clear this conversation?
             </h2>

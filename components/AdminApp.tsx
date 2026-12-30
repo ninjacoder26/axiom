@@ -976,7 +976,7 @@ function ModelsSection({ api }: { api: ApiFn }) {
                         <input
                           type="radio"
                           name="default-model"
-                          className="h-4 w-4 accent-[#d8c59a]"
+                          className="h-4 w-4 accent-[#eeca8b]"
                           checked={defaultModel === m.id}
                           disabled={!m.enabled}
                           onChange={() => setDefaultModel(m.id)}
