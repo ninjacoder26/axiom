@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { configuredProviders, parseDuckDuckGoLite, resolveProvider } from '@/lib/search/providers';
+import { configuredProviders, parseDuckDuckGoLite, parseRssResults, resolveProvider } from '@/lib/search/providers';
 
 const NONE = { tavily: null, brave: null, serper: null };
 
@@ -53,5 +53,37 @@ describe('DuckDuckGo Lite parser', () => {
 
   it('returns an empty list for non-result pages', () => {
     expect(parseDuckDuckGoLite('<html><body>No results</body></html>')).toEqual([]);
+  });
+});
+
+describe('RSS parser (Bing / Google News fallback)', () => {
+  const RSS_XML = `<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>
+    <item>
+      <title><![CDATA[AI &amp; chips]]></title>
+      <link>https://example.com/a</link>
+      <description>&lt;p&gt;Latest &lt;b&gt;news&lt;/b&gt; today&lt;/p&gt;</description>
+      <pubDate>Tue, 29 Dec 2026 09:50:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Internal</title>
+      <link>http://169.254.169.254/latest/meta-data</link>
+      <description>Should be dropped by URL validation.</description>
+    </item>
+    <item>
+      <title>No link</title>
+      <description>Dropped.</description>
+    </item>
+  </channel></rss>`;
+
+  it('extracts items, decodes entities and drops unsafe or linkless items', () => {
+    const results = parseRssResults(RSS_XML, 10);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ title: 'AI & chips', url: 'https://example.com/a', snippet: 'Latest news today' });
+    expect(results[0].publishedDate).toBeTruthy();
+  });
+
+  it('respects the limit and handles junk input', () => {
+    expect(parseRssResults(RSS_XML, 0)).toEqual([]);
+    expect(parseRssResults('<html>blocked</html>', 5)).toEqual([]);
   });
 });

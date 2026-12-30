@@ -815,8 +815,8 @@ function KeysSection({ api }: { api: ApiFn }) {
           </div>
         </div>
         <p className="hint">
-          Leave a field empty to keep its current key. Web browsing works without a search key through the built-in DuckDuckGo
-          fallback; add Tavily, Brave or Serper for stronger results. The admin password hash, session secret and Redis
+          Leave a field empty to keep its current key. Web browsing works without a search key through the built-in keyless
+          search (DuckDuckGo, Bing, Google News); add Tavily, Brave or Serper for stronger results. The admin password hash, session secret and Redis
           credentials stay in deployment environment variables because they are needed before this panel can load.
         </p>
       </div>
@@ -1237,30 +1237,30 @@ function BrowsingSection({ api }: { api: ApiFn }) {
   if (!form || !data) return <Notice kind="error">{message?.text ?? 'Could not load browsing settings.'}</Notice>;
 
   const providerOptions: { value: BrowsingData['provider']; label: string }[] = [
-    { value: 'auto', label: 'Auto (keyed provider first, then DuckDuckGo)' },
+    { value: 'auto', label: 'Auto (keyed provider first, then keyless search)' },
     { value: 'tavily', label: 'Tavily (needs key)' },
     { value: 'brave', label: 'Brave Search (needs key)' },
     { value: 'serper', label: 'Serper / Google (needs key)' },
-    { value: 'duckduckgo', label: 'DuckDuckGo (no key needed)' },
+    { value: 'duckduckgo', label: 'Keyless search: DuckDuckGo, Bing, Google News (no key needed)' },
   ];
 
   return (
     <div>
       <SectionHeader
         title="Web browsing"
-        description="Live research searches the web on the server, then fetches the top pages safely and converts them to readable text for the model. Browsing works out of the box with a keyless DuckDuckGo fallback; add a Tavily, Brave or Serper key under API keys for stronger results."
+        description="Live research searches the web on the server, then fetches the top pages safely and converts them to readable text for the model. Browsing works out of the box with keyless search (DuckDuckGo, Bing, Google News fallbacks); add a Tavily, Brave or Serper key under API keys for stronger results."
       />
       <div className="space-y-4">
         {message && <Notice kind={message.kind}>{message.text}</Notice>}
         {!data.resolvedProvider && (
           <Notice kind="error">
-            The selected provider has no API key. Add the key under API keys, or choose “Auto” or “DuckDuckGo”.
+            The selected provider has no API key. Add the key under API keys, or choose “Auto” or keyless search.
           </Notice>
         )}
         {data.resolvedProvider === 'duckduckgo' && (
           <Notice kind="info">
-            Browsing is using the built-in keyless DuckDuckGo fallback. It works now, but a keyed provider gives more reliable
-            results and full search snippets.
+            Browsing is using the built-in keyless search (DuckDuckGo, then Bing and Google News fallbacks). It works now,
+            but a keyed provider gives more reliable results and full search snippets.
           </Notice>
         )}
 

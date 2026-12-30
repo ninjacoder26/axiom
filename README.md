@@ -7,7 +7,7 @@ AXIOM is a production AI chat assistant: brutally honest, direct, able to resear
 - Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS v4
 - Groq Chat Completions API with multi-model rotation and cooldowns (server-side fetch)
 - Upstash Redis REST (production) or TCP Redis (local dev) for queue, config, prompts, stats, sessions and admin-managed keys
-- Web research: DuckDuckGo Lite keyless fallback, or Tavily / Brave Search / Serper with an API key; SSRF-safe page fetching
+- Web research: keyless search (DuckDuckGo Lite, then Bing RSS and Google News RSS backups) or Tavily / Brave Search / Serper with an API key; SSRF-safe page fetching
 - `@node-rs/argon2` for the admin password verifier (Argon2id)
 - React Markdown + remark-gfm + rehype-highlight for answers
 - Vitest for the test suite
@@ -25,7 +25,7 @@ AXIOM is a production AI chat assistant: brutally honest, direct, able to resear
 - **Brutally honest personality**: the default prompt values truth over comfort, challenges false premises, admits uncertainty, mirrors the user's style (including casual language when the user uses it), and stays respectful. Editable live in the admin panel with version history, restore, publish and reset.
 - **Global FIFO queue**: sequential, durable, distributed. Configurable interval, queue length, reconnect window, ticket lifetime and lease.
 - **Model rotation**: round-robin across enabled Groq models with automatic fallback, cooldowns and per-model cooldown state; discover available models from Groq. Model names are visible only to the admin, never to chat users.
-- **Live web browsing**: works out of the box with a keyless DuckDuckGo Lite fallback; adding a Tavily, Brave or Serper key improves quality. Pages are fetched server-side with SSRF protection (public http/https only, private IP blocking, DNS re-checks, redirect re-validation, size and time limits, no script execution). Sources are shown as citations. If live data cannot be retrieved, AXIOM says so plainly and never invents sources.
+- **Live web browsing**: works out of the box with keyless search (DuckDuckGo Lite, then Bing RSS and Google News RSS backups — some cloud hosts block DuckDuckGo, so the backups matter on Vercel); adding a Tavily, Brave or Serper key improves quality. Pages are fetched server-side with SSRF protection (public http/https only, private IP blocking, DNS re-checks, redirect re-validation, size and time limits, no script execution). Sources are shown as citations. If live data cannot be retrieved, AXIOM says so plainly and never invents sources.
 - **Admin-managed API keys**: Groq and search provider keys can be entered in the admin panel (write-only; stored server-side in Redis; only the last 4 characters are shown). Environment variables remain a fallback. New Groq keys are verified against Groq before saving.
 - **Privacy-first**: no accounts, emails, analytics or ads. No conversation content is stored server-side or logged. Last 10 exchanges in IndexedDB; web toggle preference in localStorage; clear and export (Markdown) controls. See `/privacy`.
 - **Admin panel** at `/admin`: Overview (aggregate counters and model health), System prompt, API keys, Models, Rate limits, Web browsing, System (public access, maintenance mode, max output tokens, config reset).
@@ -50,7 +50,7 @@ cp .env.example .env.local
 
 3. **Groq key** (required for chat): either set `GROQ_API_KEY` in `.env.local`, or start the app, sign in at `/admin` and add the key under **API keys**. Get one at <https://console.groq.com/keys>.
 
-4. **Web search** (optional): no key is needed — browsing uses DuckDuckGo Lite by default. For stronger results add a Tavily (<https://app.tavily.com>), Brave or Serper key under **API keys** (or as environment variables).
+4. **Web search** (optional): no key is needed — browsing uses keyless search (DuckDuckGo Lite, then Bing RSS and Google News RSS) by default. For stronger results add a Tavily (<https://app.tavily.com>), Brave or Serper key under **API keys** (or as environment variables).
 
 5. Start:
 
@@ -110,7 +110,7 @@ The suite covers SSRF protection, content extraction and date normalization, bro
 
 1. Import the GitHub repository into Vercel (or run `vercel link` and `vercel --prod`).
 2. Create an Upstash Redis database (Vercel Marketplace or <https://console.upstash.com>) and add `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `ADMIN_PASSWORD_HASH`, `ADMIN_SESSION_SECRET` to the Vercel project. Optionally add `GROQ_API_KEY` and search keys, or add them later in `/admin`.
-3. Deploy. Then open `/admin` → **API keys** and add the Groq key (and an optional search key). Browsing works immediately through DuckDuckGo Lite even without a search key.
+3. Deploy. Then open `/admin` → **API keys** and add the Groq key (and an optional search key). Browsing works immediately through keyless search even without a search key.
 4. Verify `/`, `/api/status`, chat streaming, sources, and `/admin`.
 
 `app/api/chat/route.ts` sets `maxDuration = 300`; lower it if the Vercel plan does not allow 300 seconds (60 seconds is fine for most answers; long searches and answers then reconnect automatically).
@@ -132,7 +132,7 @@ lib/
   secrets.ts         Admin-managed service keys (admin store first, env fallback)
   config.ts          Validated durable config model
   store/             KV drivers (Upstash REST, TCP Redis, memory) + Lua scripts + global queue
-  search/            Providers, DuckDuckGo fallback, SSRF-safe fetch, extraction, browse decision
+  search/            Providers, keyless search fallbacks, SSRF-safe fetch, extraction, browse decision
   client/storage.ts  IndexedDB conversation + localStorage prefs
 scripts/             Admin credential generator
 tests/               Vitest suite

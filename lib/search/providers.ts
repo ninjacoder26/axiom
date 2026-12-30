@@ -25,7 +25,7 @@ function isKeyedProvider(v: unknown): v is KeyedProviderId {
   return v === 'tavily' || v === 'brave' || v === 'serper';
 }
 
-/** Providers usable right now. DuckDuckGo Lite needs no key and is always the final fallback. */
+/** Providers usable right now. The keyless chain (DuckDuckGo, Bing, Google News) needs no key and is always the final fallback. */
 export function configuredProviders(keys: SearchKeys): ProviderId[] {
   const list: ProviderId[] = KEYED_ORDER.filter((p) => Boolean(keys[p]));
   list.push('duckduckgo');
@@ -36,7 +36,7 @@ export function configuredProviders(keys: SearchKeys): ProviderId[] {
  * Resolve the search provider for a request.
  * - an explicit admin choice must be available (key present, or DuckDuckGo)
  * - 'auto' uses SEARCH_PROVIDER when it is available, then the first keyed
- *   provider, then the keyless DuckDuckGo fallback
+ *   provider, then the keyless fallback chain
  */
 export function resolveProvider(preferred: string, keys: SearchKeys): ProviderId | null {
   if (preferred === 'duckduckgo') return 'duckduckgo';
@@ -199,6 +199,89 @@ async function searchDuckDuckGo(query: string, limit: number, timeoutMs: number)
   return parseDuckDuckGoLite(html).slice(0, limit);
 }
 
+type RssItem = { title: string; link: string; description: string; pubDate: string | null };
+
+/** Parse RSS 2.0 items (pure function so it can be tested offline). */
+export function parseRssResults(xml: string, limit: number): RawSearchResult[] {
+  const items: RssItem[] = [];
+  const itemRe = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = itemRe.exec(xml)) !== null) {
+    const block = m[1];
+    const pick = (tag: string): string => {
+      const r = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i').exec(block);
+      if (!r) return '';
+      return r[1]
+        .replace(/^\s*<!\[CDATA\[/, '')
+        .replace(/\]\]>\s*$/, '')
+        .trim();
+    };
+    const title = decodeHtmlEntities(stripTags(pick('title'))).replace(/\s+/g, ' ').trim();
+    const link = decodeHtmlEntities(pick('link')).trim();
+    const description = decodeHtmlEntities(stripTags(pick('description'))).replace(/\s+/g, ' ').trim();
+    const pubDate = pick('pubDate') || null;
+    if (link) items.push({ title, link, description, pubDate });
+  }
+  return items
+    .map((item) => cleanResult({ title: item.title, url: item.link, snippet: item.description, date: item.pubDate }))
+    .filter((r): r is RawSearchResult => r !== null)
+    .slice(0, limit);
+}
+
+const RSS_HEADERS: Record<string, string> = {
+  Accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5',
+  'Accept-Language': 'en-US,en;q=0.9',
+  'User-Agent': BROWSER_UA,
+};
+
+/** Keyless fallback: Bing RSS results (server-side GET, no key needed). */
+async function searchBingRss(query: string, limit: number, timeoutMs: number): Promise<RawSearchResult[]> {
+  const url = `https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}&mkt=en-US&setlang=en-US&cc=US&count=${Math.min(10, Math.max(5, limit))}`;
+  const res = await fetch(url, {
+    headers: RSS_HEADERS,
+    cache: 'no-store',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`search_http_${res.status}`);
+  return parseRssResults(await res.text(), limit);
+}
+
+/** Keyless fallback: Google News RSS results (server-side GET, no key needed). */
+async function searchGoogleNewsRss(query: string, limit: number, timeoutMs: number): Promise<RawSearchResult[]> {
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
+  const res = await fetch(url, {
+    headers: RSS_HEADERS,
+    cache: 'no-store',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`search_http_${res.status}`);
+  return parseRssResults(await res.text(), limit);
+}
+
+const NEWS_QUERY_RE =
+  /\b(news|headline|headlines|latest|today|tonight|breaking|current|currently|right now|price|stock|stocks|weather|forecast|election|won|winner|score|scores|2025|2026|2027)\b/i;
+
+/**
+ * Keyless search chain. DuckDuckGo Lite works from most hosts, but some cloud
+ * hosts block it, so Bing RSS and Google News RSS act as backups. For queries
+ * that look like news, Google News RSS is tried first. Never returns fake data:
+ * if every source fails it returns an empty list.
+ */
+async function searchKeyless(query: string, limit: number, timeoutMs: number): Promise<RawSearchResult[]> {
+  const chain = NEWS_QUERY_RE.test(query)
+    ? [searchGoogleNewsRss, searchBingRss, searchDuckDuckGo]
+    : [searchDuckDuckGo, searchBingRss, searchGoogleNewsRss];
+  for (const run of chain) {
+    try {
+      const results = await run(query, limit, timeoutMs);
+      if (results.length > 0) return results;
+    } catch {
+      // try the next keyless source
+    }
+  }
+  return [];
+}
+
 export async function runProviderSearch(
   provider: ProviderId,
   keys: SearchKeys,
@@ -206,7 +289,7 @@ export async function runProviderSearch(
   limit: number,
   timeoutMs: number,
 ): Promise<RawSearchResult[]> {
-  if (provider === 'duckduckgo') return searchDuckDuckGo(query, limit, timeoutMs);
+  if (provider === 'duckduckgo') return searchKeyless(query, limit, timeoutMs);
   const key = keys[provider];
   if (!key) throw new Error('provider_not_configured');
   if (provider === 'tavily') return searchTavily(key, query, limit, timeoutMs);

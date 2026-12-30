@@ -79,7 +79,8 @@ export default function PrivacyPage() {
                 <strong className="text-mist-100">Web search provider:</strong> when live browsing is used (automatically
                 for questions about current events, prices, news and similar topics, or when you switch web search to
                 On), a search query derived from your message is sent to the configured search provider. AXIOM currently
-                supports Tavily, Brave Search and Serper, and falls back to DuckDuckGo Lite when no search key is set; the
+                supports Tavily, Brave Search and Serper, and falls back to keyless search (DuckDuckGo Lite, then Bing RSS and
+                Google News RSS) when no search key is set; the
                 administrator chooses the provider. AXIOM&apos;s server then fetches the top result pages to extract readable
                 text. Those page requests come from the server, not from your browser.
               </li>
@@ -174,8 +175,16 @@ export default function PrivacyPage() {
                 or{' '}
                 <a className="text-sand-300 underline decoration-sand-300/40 underline-offset-2" href="https://duckduckgo.com/privacy" target="_blank" rel="noopener noreferrer nofollow">
                   DuckDuckGo
+                </a>
+                ,{' '}
+                <a className="text-sand-300 underline decoration-sand-300/40 underline-offset-2" href="https://www.bing.com/webmaster/help/webmaster-privacy-statement" target="_blank" rel="noopener noreferrer nofollow">
+                  Bing
                 </a>{' '}
-                (keyless fallback), as configured by the site owner. Only the search query is sent to the provider; page
+                or{' '}
+                <a className="text-sand-300 underline decoration-sand-300/40 underline-offset-2" href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer nofollow">
+                  Google News
+                </a>{' '}
+                (keyless fallbacks), as configured by the site owner. Only the search query is sent to the provider; page
                 retrieval happens from AXIOM&apos;s server.
               </li>
               <li>
