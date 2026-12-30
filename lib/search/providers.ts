@@ -218,7 +218,7 @@ export function parseRssResults(xml: string, limit: number): RawSearchResult[] {
     };
     const title = decodeHtmlEntities(stripTags(pick('title'))).replace(/\s+/g, ' ').trim();
     const link = decodeHtmlEntities(pick('link')).trim();
-    const description = decodeHtmlEntities(stripTags(pick('description'))).replace(/\s+/g, ' ').trim();
+    const description = decodeHtmlEntities(stripTags(decodeHtmlEntities(pick('description')))).replace(/\s+/g, ' ').trim();
     const pubDate = pick('pubDate') || null;
     if (link) items.push({ title, link, description, pubDate });
   }
