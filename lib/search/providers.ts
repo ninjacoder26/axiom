@@ -25,7 +25,7 @@ function isKeyedProvider(v: unknown): v is KeyedProviderId {
   return v === 'tavily' || v === 'brave' || v === 'serper';
 }
 
-/** Providers usable right now. The keyless chain (DuckDuckGo, Bing, Google News) needs no key and is always the final fallback. */
+/** Providers usable right now. The keyless chain (DuckDuckGo, Wikipedia, Google News) needs no key and is always the final fallback. */
 export function configuredProviders(keys: SearchKeys): ProviderId[] {
   const list: ProviderId[] = KEYED_ORDER.filter((p) => Boolean(keys[p]));
   list.push('duckduckgo');
@@ -203,6 +203,7 @@ type RssItem = { title: string; link: string; description: string; pubDate: stri
 
 /** Parse RSS 2.0 items (pure function so it can be tested offline). */
 export function parseRssResults(xml: string, limit: number): RawSearchResult[] {
+  // Used for RSS feeds such as Google News RSS.
   const items: RssItem[] = [];
   const itemRe = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
   let m: RegExpExecArray | null;
@@ -234,16 +235,27 @@ const RSS_HEADERS: Record<string, string> = {
   'User-Agent': BROWSER_UA,
 };
 
-/** Keyless fallback: Bing RSS results (server-side GET, no key needed). */
-async function searchBingRss(query: string, limit: number, timeoutMs: number): Promise<RawSearchResult[]> {
-  const url = `https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}&mkt=en-US&setlang=en-US&cc=US&count=${Math.min(10, Math.max(5, limit))}`;
-  const res = await fetch(url, {
-    headers: RSS_HEADERS,
-    cache: 'no-store',
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) throw new Error(`search_http_${res.status}`);
-  return parseRssResults(await res.text(), limit);
+/** Keyless fallback: Wikipedia search API (server-side GET, no key needed). */
+async function searchWikipedia(query: string, limit: number, timeoutMs: number): Promise<RawSearchResult[]> {
+  const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=${Math.min(10, Math.max(1, limit))}&format=json&utf8=1`;
+  const data = (await fetchJson(
+    url,
+    { method: 'GET', headers: { Accept: 'application/json', 'User-Agent': 'AxiomChat/1.0 (keyless web research fallback)' } },
+    timeoutMs,
+  )) as { query?: { search?: { title?: string; snippet?: string }[] } };
+  const hits = Array.isArray(data.query?.search) ? data.query!.search : [];
+  return hits
+    .map((h) => {
+      if (typeof h.title !== 'string' || !h.title.trim()) return null;
+      const title = h.title.trim();
+      return cleanResult({
+        title,
+        url: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`,
+        snippet: typeof h.snippet === 'string' ? decodeHtmlEntities(stripTags(h.snippet)) : '',
+      });
+    })
+    .filter((r): r is RawSearchResult => r !== null)
+    .slice(0, limit);
 }
 
 /** Keyless fallback: Google News RSS results (server-side GET, no key needed). */
@@ -263,14 +275,14 @@ const NEWS_QUERY_RE =
 
 /**
  * Keyless search chain. DuckDuckGo Lite works from most hosts, but some cloud
- * hosts block it, so Bing RSS and Google News RSS act as backups. For queries
- * that look like news, Google News RSS is tried first. Never returns fake data:
- * if every source fails it returns an empty list.
+ * hosts block it, so Wikipedia search and Google News RSS act as backups. For
+ * queries that look like news, Google News RSS is tried first. Never returns
+ * fake data: if every source fails it returns an empty list.
  */
 async function searchKeyless(query: string, limit: number, timeoutMs: number): Promise<RawSearchResult[]> {
   const chain = NEWS_QUERY_RE.test(query)
-    ? [searchGoogleNewsRss, searchBingRss, searchDuckDuckGo]
-    : [searchDuckDuckGo, searchBingRss, searchGoogleNewsRss];
+    ? [searchGoogleNewsRss, searchWikipedia, searchDuckDuckGo]
+    : [searchDuckDuckGo, searchWikipedia, searchGoogleNewsRss];
   for (const run of chain) {
     try {
       const results = await run(query, limit, timeoutMs);

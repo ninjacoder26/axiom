@@ -56,7 +56,7 @@ describe('DuckDuckGo Lite parser', () => {
   });
 });
 
-describe('RSS parser (Bing / Google News fallback)', () => {
+describe('RSS parser (Google News fallback)', () => {
   const RSS_XML = `<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>
     <item>
       <title><![CDATA[AI &amp; chips]]></title>

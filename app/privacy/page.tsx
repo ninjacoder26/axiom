@@ -79,7 +79,7 @@ export default function PrivacyPage() {
                 <strong className="text-mist-100">Web search provider:</strong> when live browsing is used (automatically
                 for questions about current events, prices, news and similar topics, or when you switch web search to
                 On), a search query derived from your message is sent to the configured search provider. AXIOM currently
-                supports Tavily, Brave Search and Serper, and falls back to keyless search (DuckDuckGo Lite, then Bing RSS and
+                supports Tavily, Brave Search and Serper, and falls back to keyless search (DuckDuckGo Lite, then Wikipedia and
                 Google News RSS) when no search key is set; the
                 administrator chooses the provider. AXIOM&apos;s server then fetches the top result pages to extract readable
                 text. Those page requests come from the server, not from your browser.
@@ -177,8 +177,8 @@ export default function PrivacyPage() {
                   DuckDuckGo
                 </a>
                 ,{' '}
-                <a className="text-sand-300 underline decoration-sand-300/40 underline-offset-2" href="https://www.bing.com/webmaster/help/webmaster-privacy-statement" target="_blank" rel="noopener noreferrer nofollow">
-                  Bing
+                <a className="text-sand-300 underline decoration-sand-300/40 underline-offset-2" href="https://foundation.wikimedia.org/wiki/Policy:Privacy_policy" target="_blank" rel="noopener noreferrer nofollow">
+                  Wikipedia
                 </a>{' '}
                 or{' '}
                 <a className="text-sand-300 underline decoration-sand-300/40 underline-offset-2" href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer nofollow">
