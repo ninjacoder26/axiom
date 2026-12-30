@@ -196,6 +196,7 @@ export function ChatApp() {
   const [saveWarning, setSaveWarning] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const messagesRef = useRef<StoredMessage[]>([]);
   const phaseRef = useRef<Phase>('idle');
@@ -235,7 +236,10 @@ export function ChatApp() {
     let active = true;
     loadConversation().then((stored) => {
       if (!active) return;
-      if (stored.length > 0) applyMessages(stored);
+      if (stored.length > 0) {
+        applyMessages(stored);
+        forceScrollRef.current = true;
+      }
       setHydrated(true);
     });
     fetch('/api/status', { cache: 'no-store' })
@@ -270,6 +274,18 @@ export function ChatApp() {
       }
     };
   }, []);
+
+  // On load, jump straight to the newest message.
+  useEffect(() => {
+    if (!hydrated) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const id = requestAnimationFrame(() => {
+      forceScrollRef.current = false;
+      el.scrollTop = el.scrollHeight;
+    });
+    return () => cancelAnimationFrame(id);
+  }, [hydrated]);
 
   // Keep the newest content in view while streaming.
   useEffect(() => {
@@ -734,7 +750,7 @@ export function ChatApp() {
             </button>
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn hidden sm:inline-flex"
               onClick={exportChat}
               disabled={messages.length === 0}
               title="Export conversation as Markdown"
@@ -759,19 +775,59 @@ export function ChatApp() {
               <ShieldIcon className="h-4 w-4" />
               Privacy
             </Link>
-            <Link href="/privacy" className="icon-btn sm:hidden" aria-label="Privacy" title="Privacy">
-              <ShieldIcon className="h-[18px] w-[18px]" />
-            </Link>
+            <button
+              type="button"
+              className="icon-btn sm:hidden"
+              aria-label="More options"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" className="h-[18px] w-[18px]">
+                <circle cx="10" cy="4.5" r="1.5" />
+                <circle cx="10" cy="10" r="1.5" />
+                <circle cx="10" cy="15.5" r="1.5" />
+              </svg>
+            </button>
           </div>
         </div>
       </header>
 
-      <main ref={scrollRef} className="chat-scroll flex-1">
-        <div className="mx-auto w-full max-w-3xl px-4 pb-10 pt-6 sm:px-5 sm:pt-8">
+      {menuOpen && (
+        <div className="fixed inset-0 z-40 sm:hidden" onClick={() => setMenuOpen(false)}>
+          <div
+            className="sheet-in card absolute right-3 top-14 w-52 overflow-hidden p-1.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="menu-item"
+              disabled={messages.length === 0}
+              onClick={() => {
+                setMenuOpen(false);
+                exportChat();
+              }}
+            >
+              <DownloadIcon className="h-[18px] w-[18px]" />
+              Export chat
+            </button>
+            <Link href="/privacy" className="menu-item" onClick={() => setMenuOpen(false)}>
+              <ShieldIcon className="h-[18px] w-[18px]" />
+              Privacy
+            </Link>
+            <Link href="/admin" className="menu-item" onClick={() => setMenuOpen(false)}>
+              <ShieldIcon className="h-[18px] w-[18px]" />
+              Admin
+            </Link>
+          </div>
+        </div>
+      )}
+
+      <main ref={scrollRef} className="chat-scroll flex flex-1 flex-col">
+        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 pb-4 pt-4 sm:px-5 sm:pb-8 sm:pt-8">
           {!hydrated ? (
-            <div className="flex h-[50vh] items-center justify-center text-sm text-mist-500">Loading…</div>
+            <div className="flex flex-1 items-center justify-center py-16 text-sm text-mist-500">Loading…</div>
           ) : messages.length === 0 ? (
-            <div className="flex min-h-[62vh] flex-col items-center justify-center px-1 pb-6 text-center">
+            <div className="flex flex-1 flex-col items-center justify-center px-1 py-8 text-center">
               <div className="pop-in flex h-14 w-14 items-center justify-center rounded-2xl bg-sand-300 text-xl font-bold text-[#17150f] shadow-[0_10px_30px_rgba(238,202,139,0.14)]">
                 A
               </div>
@@ -783,7 +839,7 @@ export function ChatApp() {
                     type="button"
                     onClick={() => void sendMessage(s)}
                     disabled={busy || Boolean(serviceBlocked)}
-                    className="rounded-2xl border border-ink-800 bg-ink-900 px-4 py-3.5 text-left text-[13.5px] leading-snug text-mist-300 transition-all duration-150 hover:-translate-y-0.5 hover:border-sand-500/40 hover:bg-ink-850 hover:text-mist-50 active:translate-y-0 disabled:opacity-50"
+                    className="min-h-[52px] rounded-2xl border border-ink-800 bg-ink-900 px-4 py-3 text-left text-[14px] leading-snug text-mist-200 transition-all duration-150 hover:-translate-y-0.5 hover:border-sand-500/40 hover:bg-ink-850 hover:text-mist-50 active:translate-y-0 disabled:opacity-50 sm:min-h-0 sm:text-[13.5px]"
                   >
                     {s}
                   </button>
@@ -791,7 +847,7 @@ export function ChatApp() {
               </div>
             </div>
           ) : (
-            <div className="space-y-7">
+            <div className="mt-auto space-y-6 pb-2 sm:space-y-7">
               {messages.map((m) => {
                 const isLastAssistant = m.id === lastAssistantId;
                 const isPending =
@@ -837,13 +893,13 @@ export function ChatApp() {
                         </div>
                       ) : (
                         <>
-                          <div className="max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-ink-750 px-4 py-2.5 text-[15px] leading-relaxed text-mist-50 sm:max-w-[80%]">
+                          <div className="max-w-[92%] whitespace-pre-wrap break-words rounded-3xl rounded-br-lg bg-ink-750 px-4 py-2.5 text-[15px] leading-relaxed text-mist-50 sm:max-w-[80%]">
                             {m.content}
                           </div>
                           <div className="flex items-center gap-0.5 pr-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
                             <button
                               type="button"
-                              className="icon-btn h-7 w-7"
+                              className="icon-btn h-9 w-9 sm:h-7 sm:w-7"
                               title="Copy message"
                               aria-label="Copy message"
                               onClick={() => void copyMessage(m)}
@@ -852,7 +908,7 @@ export function ChatApp() {
                             </button>
                             <button
                               type="button"
-                              className="icon-btn h-7 w-7"
+                              className="icon-btn h-9 w-9 sm:h-7 sm:w-7"
                               title="Edit and resend"
                               aria-label="Edit and resend message"
                               disabled={busy}
@@ -923,7 +979,7 @@ export function ChatApp() {
                           <div className="mt-2.5 flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                             <button
                               type="button"
-                              className="icon-btn h-7 w-7"
+                              className="icon-btn h-9 w-9 sm:h-7 sm:w-7"
                               title="Copy answer"
                               aria-label="Copy answer"
                               onClick={() => void copyMessage(m)}
@@ -933,7 +989,7 @@ export function ChatApp() {
                             {isLastAssistant && !busy && (
                               <button
                                 type="button"
-                                className="icon-btn h-7 w-7"
+                                className="icon-btn h-9 w-9 sm:h-7 sm:w-7"
                                 title="Regenerate answer"
                                 aria-label="Regenerate answer"
                                 onClick={() => void regenerate()}
@@ -1020,13 +1076,19 @@ export function ChatApp() {
             </form>
           )}
 
-          <p className="mt-2 px-1 text-center text-[11px] leading-relaxed text-mist-500">
+          <p className="mt-1.5 px-1 text-center text-[11.5px] leading-relaxed text-mist-500 sm:mt-2 sm:text-[11px]">
             AXIOM can make mistakes. Chats stay in your browser.{' '}
-            <Link href="/privacy" className="underline decoration-ink-600 underline-offset-2 hover:text-mist-300">
+            <Link
+              href="/privacy"
+              className="inline-block px-1 py-1.5 align-middle text-mist-400 underline decoration-ink-600 underline-offset-2 hover:text-mist-200 sm:py-0"
+            >
               Privacy
             </Link>
             {' · '}
-            <Link href="/admin" className="underline decoration-ink-600 underline-offset-2 hover:text-mist-300">
+            <Link
+              href="/admin"
+              className="inline-block px-1 py-1.5 align-middle text-mist-400 underline decoration-ink-600 underline-offset-2 hover:text-mist-200 sm:py-0"
+            >
               Admin
             </Link>
             <span className="hidden sm:inline"> · Enter to send, Shift+Enter for a new line</span>

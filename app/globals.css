@@ -1025,3 +1025,68 @@ textarea.field {
   border-radius: 5px;
   padding: 1px 5px;
 }
+
+/* ---------- Mobile refinements ---------- */
+
+.menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  color: var(--color-mist-200);
+  text-align: left;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+.menu-item:hover:not(:disabled) {
+  background: var(--color-ink-800);
+  color: var(--color-mist-50);
+}
+
+.menu-item:disabled {
+  opacity: 0.4;
+}
+
+@media (max-width: 639px) {
+  .composer {
+    border-radius: 26px;
+    padding: 6px 6px 6px 16px;
+  }
+
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .send-btn,
+  .stop-btn {
+    width: 42px;
+    height: 42px;
+  }
+
+  .top-btn {
+    height: 40px;
+    padding: 0 11px;
+    font-size: 13px;
+  }
+
+  .collapse-head,
+  .thinking-head {
+    min-height: 44px;
+    padding-top: 11px;
+    padding-bottom: 11px;
+    font-size: 13.5px;
+  }
+
+  .md {
+    font-size: 15.5px;
+    line-height: 1.7;
+  }
+
+  .footer-safe {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+}
